@@ -22,6 +22,15 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "1234")
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_PUBLIC_KEY = os.getenv("STRIPE_PUBLIC_KEY", "")
 
+from mobile_api import mobile_api, ensure_mobile_columns
+app.register_blueprint(mobile_api)
+try:
+    with app.app_context():
+        ensure_mobile_columns()
+except Exception as e:
+    print("Mobile columns init warning:", e)
+
+
 
 def get_db_connection():
     conn = psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
