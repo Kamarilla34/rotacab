@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Yönetici Girişi</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; padding: 50px; background: #2c3e50; color: white; }
+        input { padding: 15px; margin: 10px; width: 250px; border-radius: 5px; border: none; }
+        button { padding: 15px 30px; cursor: pointer; background: #e74c3c; color: white; border: none; border-radius: 5px; font-weight: bold; }
+        button:hover { background: #c0392b; }
+    </style>
+</head>
+<body>
+    <h2>🔒 Yönetici Girişi</h2>
+    <form action="/admin/auth" method="POST">
+        <input type="text" name="username" placeholder="Kullanıcı Adı" required><br>
+        <input type="password" name="password" placeholder="Şifre" required><br>
+        <button type="submit">Giriş Yap</button>
+    </form>
+    <p style="opacity: 0.5; font-size: 12px;">Varsayılan: admin / 1234</p>
+</body>
+</html>

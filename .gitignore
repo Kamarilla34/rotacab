@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.db
+*.swp
+.env
+uploads/
+finansman_ekle.py
+hizli_bakiye.py
