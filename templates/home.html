@@ -1,20 +1,364 @@
 <!DOCTYPE html>
-<html>
+<html lang="tr">
 <head>
-    <title>RotaCab Sistem</title>
-    <style>
-        body { font-family: sans-serif; text-align: center; padding: 50px; background: #eee; }
-        .btn { padding: 20px 40px; font-size: 20px; text-decoration: none; color: white; border-radius: 10px; margin: 20px; display: inline-block; cursor: pointer;}
-        .btn-driver { background: #f1c40f; color: black; border: 2px solid #d4ac0d; }
-        .btn-admin { background: #2c3e50; border: 2px solid #1a252f; }
-        h1 { color: #333; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RotaCab — Yeni Nesil Taksi Ödeme Altyapısı</title>
+  <meta name="description" content="RotaCab, taksi sürücüleri ve filolar için geliştirilmiş hızlı, güvenli ve temassız dijital ödeme platformudur." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: rgba(255, 255, 255, 0.035);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-hover: #fbbf24;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background-image:
+        radial-gradient(ellipse 65% 45% at 50% -10%, rgba(245, 158, 11, 0.16), transparent),
+        radial-gradient(ellipse 50% 40% at 85% 20%, rgba(56, 189, 248, 0.07), transparent);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Üst Menü */
+    header {
+      padding: 24px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      display: grid;
+      place-items: center;
+      color: #090d16;
+      font-weight: 800;
+      font-size: 0.95rem;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.3);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-cta {
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text) !important;
+    }
+
+    .nav-cta:hover {
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+
+    /* Hero */
+    main {
+      flex: 1;
+    }
+
+    .hero {
+      padding: 88px 0 64px;
+      text-align: center;
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      color: #fcd34d;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 3.6rem);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin-bottom: 20px;
+    }
+
+    h1 span {
+      background: linear-gradient(90deg, #fde68a, #f59e0b);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 580px;
+      margin: 0 auto 36px;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 26px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #090d16;
+      box-shadow: 0 8px 24px rgba(245, 158, 11, 0.22);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Özellik Kartları */
+    .features {
+      padding: 24px 0 88px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: rgba(245, 158, 11, 0.35);
+      transform: translateY(-2px);
+    }
+
+    .icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.12);
+      color: #fbbf24;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      font-size: 1.15rem;
+    }
+
+    .card h3 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    /* Alt Bilgi */
+    footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 28px 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--text);
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 18px;
+    }
+
+    @media (max-width: 768px) {
+      .hero {
+        padding: 56px 0 40px;
+      }
+      .features {
+        grid-template-columns: 1fr;
+        padding-bottom: 56px;
+      }
+      .nav-links a:not(.nav-cta) {
+        display: none;
+      }
+    }
+  </style>
 </head>
 <body>
-    <h1>🚖 RotaCab Altyapısı</h1>
-    <p>Lütfen giriş türünü seçiniz:</p>
+  <header>
+    <div class="container nav">
+      <a href="/" class="brand">
+        <span class="brand-mark">R</span>
+        RotaCab
+      </a>
+      <nav class="nav-links">
+        <a href="#ozellikler">Özellikler</a>
+        <a href="mailto:info@rotacab.com">İletişim</a>
+        <a href="/admin" class="nav-cta">Yönetici Girişi</a>
+      </nav>
+    </div>
+  </header>
 
-    <a href="/pos" class="btn btn-driver">👨‍✈️ Şoför Girişi (POS)</a>
-    <a href="/admin" class="btn btn-admin">🔒 Yönetici Paneli</a>
+  <main class="container">
+    <section class="hero">
+      <div class="badge">
+        <span class="dot"></span>
+        Yeni Nesil Taksi Ödeme Altyapısı
+      </div>
+      <h1>Taksilerde <span>Hızlı ve Temassız</span> Dijital Tahsilat</h1>
+      <p>
+        RotaCab, taksi sürücüleri ve araç filoları için tasarlanmış modern ödeme ve operasyon platformudur.
+        Yolculuk ücretlerini saniyeler içinde dijital olarak alın, tüm akışı tek panelden yönetin.
+      </p>
+      <div class="actions">
+        <a href="mailto:info@rotacab.com" class="btn btn-primary">İletişime Geç</a>
+        <a href="#ozellikler" class="btn btn-secondary">Neler Sunuyoruz?</a>
+      </div>
+    </section>
+
+    <section id="ozellikler" class="features">
+      <div class="card">
+        <div class="icon">⚡</div>
+        <h3>Anında Dijital Tahsilat</h3>
+        <p>Kart, temassız ve QR tabanlı ödeme akışıyla yolculuk sonunda nakit beklemeden saniyeler içinde tahsilat.</p>
+      </div>
+      <div class="card">
+        <div class="icon">📊</div>
+        <h3>Şeffaf Ciro ve Raporlama</h3>
+        <p>Günlük kazançlar, hizmet bedelleri ve işlem geçmişi anlık olarak kayıt altında ve her zaman erişilebilir.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🚕</div>
+        <h3>Filo ve Plaka Yönetimi</h3>
+        <p>Araç, plaka ve sürücü eşleştirmelerini tek merkezden yöneterek operasyonel takibi zahmetsiz hale getirin.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>© 2026 RotaCab. Tüm hakları saklıdır.</span>
+      <div class="footer-links">
+        <a href="mailto:info@rotacab.com">info@rotacab.com</a>
+        <a href="/admin">Panel</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>
