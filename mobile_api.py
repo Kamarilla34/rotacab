@@ -7,6 +7,7 @@ from flask import Blueprint, request, jsonify, current_app
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from pricing import calculate_fare
 from fraud import check_transaction_risk
+import iyzico_v3
 
 mobile_api = Blueprint("mobile_api", __name__)
 
@@ -14,15 +15,19 @@ def get_pg_conn():
     return psycopg2.connect(os.environ["DATABASE_URL"], cursor_factory=RealDictCursor)
 
 def ensure_mobile_columns():
-    """App2App için gereken yeni sütunları mevcut transactions tablosuna güvenle ekler."""
     conn = get_pg_conn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
+                ALTER TABLE drivers
+                ADD COLUMN IF NOT EXISTS iyzico_user_id TEXT;
+
                 ALTER TABLE transactions
                 ADD COLUMN IF NOT EXISTS conversation_id TEXT UNIQUE,
                 ADD COLUMN IF NOT EXISTS iyzico_payment_id TEXT,
+                ADD COLUMN IF NOT EXISTS payment_session_token TEXT,
                 ADD COLUMN IF NOT EXISTS auth_code TEXT,
+                ADD COLUMN IF NOT EXISTS masked_pan TEXT,
                 ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'PENDING';
             """)
         conn.commit()
@@ -49,9 +54,25 @@ def token_required(f):
         return f(*args, **kwargs)
     return decorated
 
+def _mark_paid_idempotent(cur, tx: dict, auth_code: str | None, masked_pan: str | None):
+    """İşlemi yalnızca daha önce PAID değilse günceller ve vardiya cirosuna ekler."""
+    if tx.get("status") == "PAID":
+        return
+    cur.execute("""
+        UPDATE transactions
+        SET status = 'PAID', auth_code = COALESCE(%s, auth_code),
+            masked_pan = COALESCE(%s, masked_pan), payout_status = 'QUEUED_T0'
+        WHERE id = %s
+    """, (auth_code, masked_pan, tx["id"]))
+    if tx.get("shift_id"):
+        cur.execute(
+            "UPDATE shifts SET total_revenue = COALESCE(total_revenue, 0) + %s WHERE id = %s",
+            (tx["amount"], tx["shift_id"]),
+        )
+
 @mobile_api.route("/api/health", methods=["GET"])
 def health_check():
-    return jsonify({"status": "awake", "service": "rotacab-softpos"}), 200
+    return jsonify({"status": "awake", "service": "rotacab-softpos-v3"}), 200
 
 @mobile_api.route("/api/login", methods=["POST"])
 def api_login():
@@ -62,10 +83,7 @@ def api_login():
     conn = get_pg_conn()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT * FROM drivers WHERE tckn = %s AND pin_code = %s",
-                (tckn, pin),
-            )
+            cur.execute("SELECT * FROM drivers WHERE tckn = %s AND pin_code = %s", (tckn, pin))
             driver = cur.fetchone()
             if not driver or not driver.get("assigned_taxi_id"):
                 return jsonify({"status": "error", "message": "Hatalı giriş veya atanmış araç yok."}), 401
@@ -113,26 +131,49 @@ def pos_initiate():
             if not allowed:
                 return jsonify({"status": "blocked", "message": reason}), 403
 
+            cur.execute("SELECT * FROM drivers WHERE id = %s", (driver_id,))
+            driver = cur.fetchone()
+            iyzico_user_id = (driver.get("iyzico_user_id") if driver else None) or os.getenv("IYZICO_DEFAULT_USER_ID", "user-1")
+
             fare = calculate_fare(meter_amount)
+            order_id = f"RC-{uuid.uuid4().hex[:12].upper()}"
+
+            # 1. iyzico V3 /payment/init çağrısı
+            callback_with_order = f"{iyzico_v3.CALLBACK_URL}?orderId={order_id}"
+            try:
+                iyzi_res = iyzico_v3.init_payment(
+                    user_id=iyzico_user_id,
+                    order_id=order_id,
+                    amount=fare["total_charged"],
+                    callback_url=callback_with_order,
+                )
+            except Exception as e:
+                return jsonify({"status": "error", "message": f"iyzico init hatası: {str(e)}"}), 502
+
+            if iyzi_res.get("status") != "success" or not iyzi_res.get("deepLinkUrl"):
+                return jsonify({"status": "error", "message": "iyzico deepLink üretilemedi.", "raw": iyzi_res}), 502
+
             cur.execute(
                 "SELECT id, taxi_id FROM shifts WHERE driver_id = %s AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1",
                 (driver_id,),
             )
             shift = cur.fetchone()
 
-            conversation_id = f"RC-{uuid.uuid4().hex[:12].upper()}"
             cur.execute("""
                 INSERT INTO transactions
-                (conversation_id, shift_id, driver_id, taxi_id, amount, service_fee, total_charged, status, payout_status)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, 'PENDING', 'WAITING')
+                (conversation_id, shift_id, driver_id, taxi_id, amount, service_fee, total_charged,
+                 iyzico_payment_id, payment_session_token, status, payout_status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', 'WAITING')
             """, (
-                conversation_id,
+                order_id,
                 shift["id"] if shift else None,
                 driver_id,
                 shift["taxi_id"] if shift else None,
                 fare["meter_amount"],
                 fare["service_fee"],
                 fare["total_charged"],
+                str(iyzi_res.get("paymentId", "")),
+                iyzi_res.get("paymentSessionToken", ""),
             ))
         conn.commit()
     finally:
@@ -140,55 +181,136 @@ def pos_initiate():
 
     return jsonify({
         "status": "ready",
-        "conversation_id": conversation_id,
+        "order_id": order_id,
+        "payment_id": str(iyzi_res.get("paymentId", "")),
+        "deep_link_url": iyzi_res["deepLinkUrl"],
         "meter_amount": fare["meter_amount"],
         "service_fee": fare["service_fee"],
         "total_charged": fare["total_charged"],
         "currency": "TRY",
     })
 
-@mobile_api.route("/api/pos/confirm", methods=["POST"])
+@mobile_api.route("/api/iyzico/callback", methods=["POST", "GET"])
+def iyzico_callback():
+    """iyzico'dan dönen şifreli veriyi /crypt/decrypt ile çözüp işlemi günceller."""
+    order_id = request.args.get("orderId")
+    payload = request.get_json(silent=True) or request.form.to_dict() or request.args.to_dict()
+    encrypted_data = payload.get("data")
+
+    if not encrypted_data:
+        return jsonify({"status": "error", "message": "Şifreli data eksik."}), 400
+
+    conn = get_pg_conn()
+    try:
+        with conn.cursor() as cur:
+            if order_id:
+                cur.execute("SELECT * FROM transactions WHERE conversation_id = %s", (order_id,))
+            else:
+                cur.execute("SELECT * FROM transactions WHERE status = 'PENDING' ORDER BY id DESC LIMIT 1")
+            tx = cur.fetchone()
+            if not tx or not tx.get("payment_session_token"):
+                return jsonify({"status": "error", "message": "Eşleşen bekleyen işlem bulunamadı."}), 404
+
+            decrypted = iyzico_v3.decrypt_callback(encrypted_data, tx["payment_session_token"])
+            op = decrypted.get("inStoreCompleteOperation") or {}
+            trn = op.get("transaction") or {}
+
+            approved = (
+                trn.get("statusCode") == "Approved"
+                or trn.get("responseCodeValue") == "00"
+                or (trn.get("receipt") or {}).get("approved") is True
+            )
+
+            if approved:
+                _mark_paid_idempotent(cur, tx, trn.get("authorizationCode"), trn.get("maskedPan"))
+                final_state = "PAID"
+            else:
+                cur.execute("UPDATE transactions SET status = 'FAILED' WHERE id = %s", (tx["id"],))
+                final_state = "FAILED"
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify({"status": "ok", "final_state": final_state}), 200
+
+@mobile_api.route("/api/pos/query", methods=["POST"])
 @token_required
-def pos_confirm():
+def pos_query():
+    """Android uygulaması CepPOS'tan geri döndüğünde (onResume) güncel durumu teyit eder."""
     data = request.get_json(silent=True) or {}
-    conversation_id = data.get("conversation_id")
-    pos_status = data.get("status")
-    iyzico_payment_id = data.get("payment_id")
-    auth_code = data.get("auth_code")
+    payment_id = data.get("payment_id")
+    if not payment_id:
+        return jsonify({"status": "error", "message": "payment_id gerekli."}), 400
 
     conn = get_pg_conn()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM transactions WHERE conversation_id = %s AND driver_id = %s",
-                (conversation_id, request.driver_id),
+                "SELECT * FROM transactions WHERE iyzico_payment_id = %s AND driver_id = %s",
+                (str(payment_id), request.driver_id),
             )
             tx = cur.fetchone()
             if not tx:
                 return jsonify({"status": "error", "message": "İşlem bulunamadı."}), 404
 
-            if pos_status == "SUCCESS":
-                cur.execute("""
-                    UPDATE transactions
-                    SET status = 'PAID', iyzico_payment_id = %s, auth_code = %s, payout_status = 'QUEUED_T0'
-                    WHERE conversation_id = %s
-                """, (iyzico_payment_id, auth_code, conversation_id))
+            iyzi_res = iyzico_v3.query_payment(payment_id)
+            detail = iyzi_res.get("transactionDetail") or {}
+            approved = (
+                detail.get("StatusCode") in ("Approved", "00")
+                or detail.get("ResponseCodeValue") == "00"
+            )
 
-                if tx["shift_id"]:
-                    cur.execute(
-                        "UPDATE shifts SET total_revenue = COALESCE(total_revenue, 0) + %s WHERE id = %s",
-                        (tx["amount"], tx["shift_id"]),
-                    )
+            if approved:
+                _mark_paid_idempotent(cur, tx, detail.get("AuthorizationCode"), detail.get("MaskedPan"))
+                final_state = "PAID"
             else:
-                cur.execute(
-                    "UPDATE transactions SET status = 'FAILED' WHERE conversation_id = %s",
-                    (conversation_id,),
-                )
+                final_state = tx["status"]
         conn.commit()
     finally:
         conn.close()
 
-    return jsonify({"status": "ok", "final_state": "PAID" if pos_status == "SUCCESS" else "FAILED"})
+    return jsonify({
+        "status": "ok",
+        "final_state": final_state,
+        "result_text": detail.get("ResultText", ""),
+        "amount": tx["total_charged"],
+        "meter_amount": tx["amount"],
+        "masked_pan": detail.get("MaskedPan"),
+    })
+
+@mobile_api.route("/api/pos/refund", methods=["POST"])
+@token_required
+def pos_refund():
+    data = request.get_json(silent=True) or {}
+    payment_id = data.get("payment_id")
+    refund_price = data.get("refund_price")  # Boş bırakılırsa tam iade
+
+    if not payment_id:
+        return jsonify({"status": "error", "message": "payment_id gerekli."}), 400
+
+    conn = get_pg_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT iyzico_user_id FROM drivers WHERE id = %s", (request.driver_id,))
+            driver = cur.fetchone()
+    finally:
+        conn.close()
+
+    iyzico_user_id = (driver.get("iyzico_user_id") if driver else None) or os.getenv("IYZICO_DEFAULT_USER_ID", "user-1")
+    iyzi_res = iyzico_v3.refund_payment(iyzico_user_id, payment_id, refund_price)
+    return jsonify({
+        "status": iyzi_res.get("status", "failure"),
+        "deep_link_url": iyzi_res.get("deepLinkUrl"),
+        "payment_id": iyzi_res.get("paymentId"),
+    })
+
+@mobile_api.route("/api/iyzico/users", methods=["GET"])
+def get_iyzico_users():
+    """Sandbox/Prod CepPOS kullanıcılarını kontrol etmek için."""
+    try:
+        return jsonify(iyzico_v3.list_users())
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 502
 
 @mobile_api.route("/api/payment_history", methods=["GET"])
 @token_required
@@ -197,7 +319,8 @@ def payment_history():
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT id, conversation_id, amount, service_fee, total_charged, status, payout_status, created_at
+                SELECT id, conversation_id, iyzico_payment_id, amount, service_fee, total_charged,
+                       status, payout_status, masked_pan, created_at
                 FROM transactions
                 WHERE driver_id = %s
                 ORDER BY id DESC LIMIT 50
