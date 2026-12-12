@@ -334,3 +334,13 @@ def payment_history():
             r["created_at"] = str(r["created_at"])
 
     return jsonify({"transactions": rows})
+
+
+@mobile_api.route("/api/iyzico/users/create", methods=["POST"])
+def create_iyzico_user():
+    data = request.get_json(silent=True) or {}
+    uid = data.get("userId", "user-1")
+    try:
+        return jsonify(iyzico_v3.create_user(uid))
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 502

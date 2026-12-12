@@ -26,7 +26,8 @@ def list_users(page_number: int = 1, page_count: int = 100) -> dict:
         params={"pageNumber": page_number, "pageCount": page_count},
         timeout=20,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
 
 def create_user(user_id: str) -> dict:
@@ -36,7 +37,8 @@ def create_user(user_id: str) -> dict:
         json={"userId": user_id},
         timeout=20,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
 
 def init_payment(user_id: str, order_id: str, amount: float, callback_url: str | None = None) -> dict:
@@ -50,7 +52,8 @@ def init_payment(user_id: str, order_id: str, amount: float, callback_url: str |
         },
         timeout=25,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
 
 def decrypt_callback(encrypted_data: str, payment_session_token: str) -> dict:
@@ -63,7 +66,8 @@ def decrypt_callback(encrypted_data: str, payment_session_token: str) -> dict:
         },
         timeout=20,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
 
 def query_payment(payment_id: str | int) -> dict:
@@ -73,7 +77,8 @@ def query_payment(payment_id: str | int) -> dict:
         params={"paymentId": payment_id},
         timeout=20,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
 
 def refund_payment(user_id: str, payment_id: str | int, refund_price: float | None = None) -> dict:
@@ -86,5 +91,6 @@ def refund_payment(user_id: str, payment_id: str | int, refund_price: float | No
         json=payload,
         timeout=25,
     )
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"{r.status_code} - {r.text}")
     return r.json()
